@@ -263,9 +263,9 @@ const GLOBI=`<svg viewBox="0 0 100 100" aria-hidden="true"><line x1="50" y1="8" 
 const LAND_HTML=DATA.map((c,i)=>`<path class="land c${i%6}" data-n="${esc(c.n)}" d="${c.d}"/>`).join("");
 
 /* ---------- saved progress ---------- */
-let stars=0,lvl=1,voice=true,pname="",named=false,streak=0;
-try{const s=JSON.parse(localStorage.getItem("we_v1")||"{}");stars=s.stars||0;lvl=s.lvl||1;voice=s.voice!==false;pname=s.pname||"";named=!!s.named;}catch(e){}
-const save=()=>{try{localStorage.setItem("we_v1",JSON.stringify({stars,lvl,voice,pname,named}));}catch(e){}};
+let stars=0,lvl=1,voice=true,pname="",named=false,streak=0,cm={};
+try{const s=JSON.parse(localStorage.getItem("we_v1")||"{}");stars=s.stars||0;lvl=s.lvl||1;voice=s.voice!==false;pname=s.pname||"";named=!!s.named;cm=s.cm||{};}catch(e){}
+const save=()=>{try{localStorage.setItem("we_v1",JSON.stringify({stars,lvl,voice,pname,named,cm}));}catch(e){}};
 const RANKS=[[0,"Little Explorer"],[10,"Map Reader"],[30,"Trail Finder"],[60,"Navigator"],[100,"Captain"],[200,"World Master"]];
 const rank=()=>{let r=RANKS[0];for(const x of RANKS) if(stars>=x[0]) r=x;return r;};
 const nextRank=()=>RANKS.find(x=>x[0]>stars);
@@ -351,7 +351,7 @@ function home(){
   const r=rank(),nr=nextRank(),pct=nr?Math.round((stars-r[0])/(nr[0]-r[0])*100):100;
   const modes=[
    ["find","📍","Find the Country","Tap it on the map","#ff7a59",startFind],
-   ["cap","🏛️","Capital Quest","Match the capital city","#7a5cff",startCapital],
+   ["cap","🏛️","Learn Capitals","Learn 5, then play","#7a5cff",startCapital],
    ["size","⚖️","Size Battle","Which land is bigger?","#2fbf71",startSize],
    ["merge","➕","Merge Maps","Join two lands and add","#1b9aaa",startMerge],
    ["build","🧱","Land Builder","Build a land of the right size","#e8590c",startBuild],
@@ -403,25 +403,61 @@ function startWild(){
     return{answer:q.a,html:`${q.e} ${q.t}`,say:q.t};});
 }
 
-/* Capital quest */
+/* Capital quest: learn 5, then play */
+const REGIONS=[["all","🌍","All countries"],["asia","🐘","Asia"],["europe","🏰","Europe"],["africa","🦁","Africa"],["americas","🦅","Americas"],["oceania","🦘","Oceania"]];
+function regionOf(n){const c=INFO[n].cont;if(c==="Asia"||c==="Asia & Europe")return"asia";if(c==="Europe"||c==="Europe & Asia")return"europe";if(c==="Africa")return"africa";if(c==="Oceania")return"oceania";return"americas";}
+const capCountries=()=>NAMES.filter(n=>INFO[n].cap);
 function startCapital(){
-  gameShell("Capital Quest","",true);bindSay();
-  const st=$("#stage");st.classList.add("plain");
-  const pool=NAMES.filter(n=>INFO[n].cap&&(lvl===2||BIG.includes(n)||INFO[n].a>=0.5));
-  const caps=NAMES.filter(n=>INFO[n].cap).map(n=>INFO[n].cap);
-  let last=null;
-  function next(){let n;do{n=rnd(pool);}while(n===last);last=n;
-    const right=INFO[n].cap;const wrong=shuffle(caps.filter(c=>c!==right)).slice(0,3);const opts=shuffle([right,...wrong]);
-    setQ(`What is the capital of <b>${flag(n)} ${disp(n)}</b>?`,`What is the capital of ${disp(n)}?`);
-    st.innerHTML=`<div class="big" style="text-align:center">${flag(n)}</div><div class="opts">${opts.map(o=>`<button class="opt">${esc(o)}</button>`).join("")}</div><button class="next" hidden>Next ➜</button>`;
-    let done=false;
-    st.querySelectorAll(".opt").forEach(b=>b.onclick=()=>{if(done)return;
-      if(b.textContent===right){done=true;b.classList.add("good");reward(1);say(`${cheer()} <b>${right}</b> is the capital of ${disp(n)}.<br><small>${INFO[n].fact}</small>`,"good",`${right} is the capital of ${disp(n)}. ${INFO[n].fact}`);
-        st.querySelectorAll(".opt").forEach(x=>x.disabled=true);$(".next",st).hidden=false;}
-      else{b.classList.add("bad");b.disabled=true;noSound();say(oops(),"bad",false);}});
-    $(".next",st).onclick=next;
+  setTitle("Learn Capitals");
+  const all=capCountries();
+  const tiles=REGIONS.map(r=>{const list=r[0]==="all"?all:all.filter(n=>regionOf(n)===r[0]);const got=list.filter(n=>(cm[n]||0)>=3).length;
+    return `<button class="tile" data-r="${r[0]}" style="background:#7a5cff"><span class="e">${r[1]}</span><b>${r[2]}</b><small>${got} of ${list.length} learned</small></button>`;}).join("");
+  main.innerHTML=`<div class="home"><div class="hero">${GLOBI}<div style="flex:1"><h2>Let's learn capitals!</h2><p>We learn 5 at a time. Look, listen, then play!</p></div></div><div class="grid">${tiles}</div></div>`;
+  main.querySelectorAll(".tile").forEach(b=>b.onclick=()=>capRound(b.dataset.r));
+  speak("Let's learn capitals! Pick a part of the world.");
+}
+function capRound(region){
+  const all=capCountries();const list=region==="all"?all:all.filter(n=>regionOf(n)===region);
+  const pick=shuffle(list).sort((a,b)=>(cm[a]||0)-(cm[b]||0)).slice(0,5);
+  let i=0;
+  function learn(){
+    const n=pick[i];
+    gameShell("Learn "+(i+1)+" of "+pick.length,"",true);
+    setQ(`${flag(n)} The capital of <b>${disp(n)}</b> is <b>${INFO[n].cap}</b>`,`The capital of ${disp(n)} is ${INFO[n].cap}. ${INFO[n].cap}.`);bindSay();
+    const m=makeMap($("#stage"),null);m.mark(n,"good");m.focus([n],3);
+    const nx=document.createElement("button");nx.className="next";nx.textContent=i<pick.length-1?"Next ➜":"Let's play! 🎮";$(".gamewrap").appendChild(nx);
+    nx.onclick=()=>{i++;i<pick.length?learn():quiz();};
   }
-  next();
+  function quiz(){
+    const queue=pick.slice(),retried=new Set();let right=0;
+    function ask(){
+      if(!queue.length)return done();
+      const n=queue.shift();
+      gameShell("Capital Quest","",true);bindSay();const st=$("#stage");st.classList.add("plain");
+      const pool=list.length>=6?list:all;const nOpt=lvl===1?3:4;
+      const wrong=shuffle(pool.filter(x=>x!==n&&INFO[x].cap&&INFO[x].cap!==INFO[n].cap)).slice(0,nOpt-1).map(x=>INFO[x].cap);
+      const opts=shuffle([INFO[n].cap,...wrong]);
+      setQ(`What is the capital of <b>${flag(n)} ${disp(n)}</b>?`,`What is the capital of ${disp(n)}?`);
+      st.innerHTML=`<div class="big" style="text-align:center">${flag(n)}</div><div class="opts" style="grid-template-columns:1fr">${opts.map(o=>`<button class="opt">${esc(o)}</button>`).join("")}</div><button class="next" hidden>Next ➜</button>`;
+      let answered=false;const nxt=$(".next",st);nxt.onclick=ask;
+      st.querySelectorAll(".opt").forEach(b=>b.onclick=()=>{if(answered)return;answered=true;
+        st.querySelectorAll(".opt").forEach(x=>{x.disabled=true;if(x.textContent===INFO[n].cap)x.classList.add("good");});
+        if(b.textContent===INFO[n].cap){if(!retried.has(n)){cm[n]=Math.min(3,(cm[n]||0)+1);right++;}save();reward(1);
+          say(`${cheer()} ${INFO[n].cap} is the capital of ${disp(n)}.`,"good",`${cheer()} ${INFO[n].cap} is the capital of ${disp(n)}.`);}
+        else{b.classList.add("bad");noSound();if(!retried.has(n)){retried.add(n);queue.push(n);}
+          say(`The capital of ${disp(n)} is <b>${INFO[n].cap}</b>. We will try it again soon!`,"bad",`The capital of ${disp(n)} is ${INFO[n].cap}. We will try it again soon!`);}
+        nxt.hidden=false;});
+    }
+    function done(){
+      setTitle("Well done!");reward(3);setTimeout(bigSound,200);confetti(50);
+      main.innerHTML=`<div class="welcome">${GLOBI}<h2>Hooray, ${who()}!</h2><p style="font-size:20px;margin:0">You practised ${pick.length} capitals today!</p><div class="panel" style="text-align:left">${pick.map(n=>`${flag(n)} <b>${disp(n)}</b>: ${INFO[n].cap} ${"⭐".repeat(cm[n]||0)}`).join("<br>")}</div><button class="next" id="again" style="font-size:22px;padding:14px 30px">Play again 🎮</button><button class="chip" id="menu">Other places</button></div>`;
+      speak(`Hooray ${who()}! You practised ${pick.length} capitals today!`);
+      $("#again").onclick=()=>capRound(region);$("#menu").onclick=startCapital;
+    }
+    ask();
+  }
+  if(!list.length)return startCapital();
+  learn();
 }
 
 /* Size Battle */
