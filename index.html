@@ -263,9 +263,9 @@ const GLOBI=`<svg viewBox="0 0 100 100" aria-hidden="true"><line x1="50" y1="8" 
 const LAND_HTML=DATA.map((c,i)=>`<path class="land c${i%6}" data-n="${esc(c.n)}" d="${c.d}"/>`).join("");
 
 /* ---------- saved progress ---------- */
-let stars=0,lvl=1,voice=true,pname="",named=false,streak=0,cm={};
-try{const s=JSON.parse(localStorage.getItem("we_v1")||"{}");stars=s.stars||0;lvl=s.lvl||1;voice=s.voice!==false;pname=s.pname||"";named=!!s.named;cm=s.cm||{};}catch(e){}
-const save=()=>{try{localStorage.setItem("we_v1",JSON.stringify({stars,lvl,voice,pname,named,cm}));}catch(e){}};
+let stars=0,lvl=1,voice=true,pname="",named=false,streak=0,cm={},mm={};
+try{const s=JSON.parse(localStorage.getItem("we_v1")||"{}");stars=s.stars||0;lvl=s.lvl||1;voice=s.voice!==false;pname=s.pname||"";named=!!s.named;cm=s.cm||{};mm=s.mm||{};}catch(e){}
+const save=()=>{try{localStorage.setItem("we_v1",JSON.stringify({stars,lvl,voice,pname,named,cm,mm}));}catch(e){}};
 const RANKS=[[0,"Little Explorer"],[10,"Map Reader"],[30,"Trail Finder"],[60,"Navigator"],[100,"Captain"],[200,"World Master"]];
 const rank=()=>{let r=RANKS[0];for(const x of RANKS) if(stars>=x[0]) r=x;return r;};
 const nextRank=()=>RANKS.find(x=>x[0]>stars);
@@ -410,14 +410,15 @@ const capCountries=()=>NAMES.filter(n=>INFO[n].cap);
 function startCapital(){
   setTitle("Learn Capitals");
   const all=capCountries();
-  const tiles=REGIONS.map(r=>{const list=r[0]==="all"?all:all.filter(n=>regionOf(n)===r[0]);const got=list.filter(n=>(cm[n]||0)>=3).length;
+  const tricky=all.filter(n=>(mm[n]||0)>0&&(cm[n]||0)<3);
+  const tiles=(tricky.length?`<button class="tile" data-r="tricky" style="background:#e8590c"><span class="e">🎯</span><b>Tricky ones</b><small>${tricky.length} to practise</small></button>`:"")+REGIONS.map(r=>{const list=r[0]==="all"?all:all.filter(n=>regionOf(n)===r[0]);const got=list.filter(n=>(cm[n]||0)>=3).length;
     return `<button class="tile" data-r="${r[0]}" style="background:#7a5cff"><span class="e">${r[1]}</span><b>${r[2]}</b><small>${got} of ${list.length} learned</small></button>`;}).join("");
   main.innerHTML=`<div class="home"><div class="hero">${GLOBI}<div style="flex:1"><h2>Let's learn capitals!</h2><p>We learn 5 at a time. Look, listen, then play!</p></div></div><div class="grid">${tiles}</div></div>`;
   main.querySelectorAll(".tile").forEach(b=>b.onclick=()=>capRound(b.dataset.r));
   speak("Let's learn capitals! Pick a part of the world.");
 }
 function capRound(region){
-  const all=capCountries();const list=region==="all"?all:all.filter(n=>regionOf(n)===region);
+  const all=capCountries();const list=region==="all"?all:region==="tricky"?all.filter(n=>(mm[n]||0)>0&&(cm[n]||0)<3):all.filter(n=>regionOf(n)===region);
   const pick=shuffle(list).sort((a,b)=>(cm[a]||0)-(cm[b]||0)).slice(0,5);
   let i=0;
   function learn(){
@@ -433,6 +434,7 @@ function capRound(region){
     function ask(){
       if(!queue.length)return done();
       const n=queue.shift();
+      if(Math.random()<.4)return askMap(n);
       gameShell("Capital Quest","",true);bindSay();const st=$("#stage");st.classList.add("plain");
       const pool=list.length>=6?list:all;const nOpt=lvl===1?3:4;
       const wrong=shuffle(pool.filter(x=>x!==n&&INFO[x].cap&&INFO[x].cap!==INFO[n].cap)).slice(0,nOpt-1).map(x=>INFO[x].cap);
@@ -444,8 +446,20 @@ function capRound(region){
         st.querySelectorAll(".opt").forEach(x=>{x.disabled=true;if(x.textContent===INFO[n].cap)x.classList.add("good");});
         if(b.textContent===INFO[n].cap){if(!retried.has(n)){cm[n]=Math.min(3,(cm[n]||0)+1);right++;}save();reward(1);
           say(`${cheer()} ${INFO[n].cap} is the capital of ${disp(n)}.`,"good",`${cheer()} ${INFO[n].cap} is the capital of ${disp(n)}.`);}
-        else{b.classList.add("bad");noSound();if(!retried.has(n)){retried.add(n);queue.push(n);}
+        else{b.classList.add("bad");noSound();mm[n]=(mm[n]||0)+1;save();if(!retried.has(n)){retried.add(n);queue.push(n);}
           say(`The capital of ${disp(n)} is <b>${INFO[n].cap}</b>. We will try it again soon!`,"bad",`The capital of ${disp(n)} is ${INFO[n].cap}. We will try it again soon!`);}
+        nxt.hidden=false;});
+    }
+    function askMap(n){
+      gameShell("Capital Quest","",true);
+      setQ(`Tap the country whose capital is <b>${INFO[n].cap}</b>`,`Tap the country whose capital is ${INFO[n].cap}`);bindSay();
+      let answered=false;
+      const nxt=document.createElement("button");nxt.className="next";nxt.textContent="Next ➜";nxt.hidden=true;$(".gamewrap").appendChild(nxt);nxt.onclick=ask;
+      const m=makeMap($("#stage"),(nm,e)=>{if(answered)return;answered=true;
+        if(nm===n){m.mark(n,"good");if(!retried.has(n)){cm[n]=Math.min(3,(cm[n]||0)+1);right++;}save();reward(1);
+          say(`${cheer()} ${INFO[n].cap} is the capital of ${disp(n)}.`,"good",`${cheer()} ${INFO[n].cap} is the capital of ${disp(n)}.`);}
+        else{m.mark(nm,"bad");m.mark(n,"pulse");noSound();mm[n]=(mm[n]||0)+1;save();if(!retried.has(n)){retried.add(n);queue.push(n);}
+          say(`${INFO[n].cap} is the capital of <b>${disp(n)}</b>. We will try it again soon!`,"bad",`${INFO[n].cap} is the capital of ${disp(n)}. We will try it again soon!`);}
         nxt.hidden=false;});
     }
     function done(){
